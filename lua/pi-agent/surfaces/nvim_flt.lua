@@ -66,6 +66,18 @@ function M.setup()
     M.win_id = nil
     M.buf_id = nil
     M.chan_id = nil
+
+    -- 铺满 editor 的浮窗不会自动跟随窗口尺寸，resize 时重贴一次
+    local augroup = vim.api.nvim_create_augroup("PiAgentNvimFlt", { clear = true })
+    vim.api.nvim_create_autocmd("VimResized", {
+        group = augroup,
+        callback = function()
+            if M.win_id ~= nil and vim.api.nvim_win_is_valid(M.win_id) then
+                vim.api.nvim_win_set_config(M.win_id, M.win_config())
+            end
+        end,
+        desc = "pi-agent: keep nvim_flt surface covering the editor",
+    })
 end
 
 ---@param opts pi_agent.surfaces.nvim_flt.Opts?
@@ -74,6 +86,44 @@ function M.configure(opts)
     M.opts = vim.tbl_deep_extend("force", vim.deepcopy(M.default_opts), opts or {})
 
     return M
+end
+
+---@param value number
+---@param total number
+---@return integer
+local function resolve_dimension(value, total)
+    if value <= 1 then
+        return math.max(1, math.floor(total * value))
+    end
+
+    return math.max(1, math.floor(value))
+end
+
+---按当前 opts 算浮窗几何：width/height 为 <=1 的比例或 >1 的绝对行/列数，
+---两者都为 1（或更大）时就铺满 editor（扣掉 cmdheight）；resize 之后也用它重贴
+---@return vim.api.keyset.win_config
+function M.win_config()
+    local width = resolve_dimension(M.opts.width, vim.o.columns)
+    local height = resolve_dimension(M.opts.height, vim.o.lines - vim.o.cmdheight)
+
+    ---@type vim.api.keyset.win_config
+    local cfg = {
+        relative = "editor",
+        width = width,
+        height = height,
+        row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+        col = math.max(0, math.floor((vim.o.columns - width) / 2)),
+        style = "minimal",
+        border = M.opts.border,
+        zindex = M.opts.zindex,
+    }
+
+    if M.opts.title ~= nil and M.opts.title ~= "" then
+        cfg.title = M.opts.title
+        cfg.title_pos = "center"
+    end
+
+    return cfg
 end
 
 local function start_term()
@@ -126,17 +176,6 @@ local function is_job_valid()
     return true
 end
 
----@param value number
----@param total number
----@return integer
-local function resolve_dimension(value, total)
-    if value <= 1 then
-        return math.max(1, math.floor(total * value))
-    end
-
-    return math.max(1, math.floor(value))
-end
-
 local function _focus_float()
     if M.buf_id == nil then
         utils.raise("No buffer id")
@@ -154,29 +193,7 @@ local function _focus_float()
         M.win_id = nil
     end
 
-    -- local width = resolve_dimension(M.opts.width, vim.o.columns)
-    -- local height = resolve_dimension(M.opts.height, vim.o.lines - vim.o.cmdheight)
-    local width = math.floor(vim.o.columns * 0.9)
-    local height = math.floor(vim.o.lines * 0.9)
-
-    ---@type vim.api.keyset.win_config
-    local cfg = {
-        relative = "editor",
-        width = width,
-        height = height+1,
-        row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
-        col = math.max(0, math.floor((vim.o.columns - width) / 2)),
-        style = "minimal",
-        border = M.opts.border,
-        zindex = M.opts.zindex,
-    }
-
-    if M.opts.title ~= nil and M.opts.title ~= "" then
-        cfg.title = M.opts.title
-        cfg.title_pos = "center"
-    end
-
-    M.win_id = vim.api.nvim_open_win(M.buf_id, true, cfg)
+    M.win_id = vim.api.nvim_open_win(M.buf_id, true, M.win_config())
 
     if M.opts.winblend ~= nil then
         vim.api.nvim_set_option_value("winblend", M.opts.winblend, { win = M.win_id })

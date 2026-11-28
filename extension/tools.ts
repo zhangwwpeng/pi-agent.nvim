@@ -1,4 +1,4 @@
-import Type from "typebox";
+import { Type } from "typebox";
 import { Dispatcher } from "./dispatcher";
 
 export function registerTools(dispatcher: Dispatcher, enabledTools: string[]) {

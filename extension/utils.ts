@@ -1,15 +1,6 @@
 import { existsSync } from "fs";
-import { isAbsolute } from "node:path";
 
 export function findSocket(): string {
-	const explicitPath = process.env.PI_AGENT_SOCKET;
-	if (explicitPath) {
-		if (!isAbsolute(explicitPath)) {
-			throw new Error("[pi-agent] PI_AGENT_SOCKET must be an absolute path");
-		}
-		return explicitPath;
-	}
-
 	const sessionIdIdx = process.argv.findIndex((value) => value === "--session-id");
 
 	if (sessionIdIdx == -1) {
@@ -36,8 +27,5 @@ export function findSocket(): string {
 		return currentCandidate;
 	}
 
-	// The socket may appear later: omp can start before the Neovim side opens
-	// it (neovide / :OmpServer). Return the expected path and let the
-	// dispatcher keep retrying instead of failing at session start.
-	return currentCandidate;
+	throw new Error("Could not find pi-agent session socket");
 }

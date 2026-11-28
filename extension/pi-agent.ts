@@ -6,6 +6,7 @@ import { handleAppendText, handleInit, handlePing } from "./commands";
 import { listenRegisterEventInterest } from "./events";
 
 let dispatcher: Dispatcher | null = null;
+const dispatcherKey = Symbol.for("pi-agent.dispatcher");
 
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (event, ctx) => {
@@ -24,14 +25,16 @@ export default function (pi: ExtensionAPI) {
 			dispatcher.update(pi, ctx);
 			dispatcher.initSession();
 		}
+		Reflect.set(globalThis, dispatcherKey, dispatcher);
 	});
 
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars
 	pi.on("session_shutdown", async (event, ctx) => {
-		if (event.reason === "quit") {
-			return;
-		} else if (event.reason == "reload") {
+		if (event.reason === "quit" || event.reason === "reload") {
 			dispatcher?.cleanup();
+			if (Reflect.get(globalThis, dispatcherKey) === dispatcher) {
+				Reflect.deleteProperty(globalThis, dispatcherKey);
+			}
 		}
 	});
 }

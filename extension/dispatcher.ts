@@ -5,8 +5,12 @@ import { EventListener } from "./events";
 import { NvimCommandResults, NvimCommands, NvimEvent, NvimEvents } from "./extern";
 import { createConnection, Socket } from "net";
 import { findSocket } from "./utils";
-import { existsSync } from "fs";
 import { registerTools } from "./tools";
+
+// Redial pacing while the Neovim side has not opened its socket yet: omp may be
+// started before nvim/neovide. A missing socket is not an error, and we keep
+// redialing (every 500ms, no backoff) until the socket answers.
+const RECONNECT_DELAY_MS = 500;
 
 type Message = {
 	correlation_id: number;
@@ -94,20 +98,13 @@ export class Dispatcher {
 		this.client = null;
 
 		this.reconnectTimer = setTimeout(() => {
-			this.ctx.ui.notify("[pi-agent] Attempting reconnect");
-
 			this.reconnectTimer = null;
-
-			if (!existsSync(this.socketPath)) {
-				this.ctx.ui.notify("[pi-agent] Socket file deleted, not attempting more reconnects");
-				return;
-			}
 
 			const client = this.ensureClient();
 			if (client != null && this.client == null) {
 				this.client = client;
 			}
-		}, 500);
+		}, RECONNECT_DELAY_MS);
 	}
 
 	ensureClient(): Socket | null {
@@ -136,6 +133,12 @@ export class Dispatcher {
 
 		// an error occurred, 'close' will be called directly afterwards
 		client.on("error", (err) => {
+			const code = (err as NodeJS.ErrnoException | undefined)?.code;
+			if (code === "ENOENT" || code === "ECONNREFUSED" || code === "ECONNRESET") {
+				// socket not up yet, or the peer still holds a slot it has not noticed is dead
+				return;
+			}
+
 			this.ctx.ui.notify(`[pi-agent] Socket error: ${err?.message ?? String(err)}`);
 		});
 
